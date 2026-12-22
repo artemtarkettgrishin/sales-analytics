@@ -377,3 +377,79 @@ dialog::backdrop{background:#25344968;backdrop-filter:blur(2px)}
   #app, #app .shell, #app .workspace, #app main.main{background-color:#fff !important}
   #app, #app .workspace{min-height:0}
 }
+/* v3 */
+#app select,#dialog select{
+ appearance:none;padding:0 40px 0 14px;min-width:0;text-overflow:ellipsis;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23586474' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-size:16px;background-position:right 15px center
+}
+#app .toolbar>.btn,#app .field select,#app .selector summary,#dialog .field select,#dialog .field input:not([type=checkbox]){height:44px;min-height:44px;border-radius:10px;font-size:13px}
+#app .selector summary{padding-inline:14px 18px}
+#app .context-panel .toolbar{display:grid;grid-template-columns:minmax(0,1fr) 128px minmax(0,1.15fr) auto auto;gap:12px}
+#app .context-panel .field{min-width:0}
+#app .panel,#app .metric{border-radius:16px;box-shadow:0 2px 6px #24364b04,0 1px 2px #24364b03}
+#app .panel-head>div:first-child{flex:1}
+#app .panel-head>.row{flex-wrap:wrap}
+#app .context-panel .month-grid{gap:8px;margin-top:18px}
+#app .main{grid-template-columns:minmax(0,1fr)}
+#app .metric-value,.table,.month-count{font-variant-numeric:tabular-nums}
+.table-wrap{max-height:62vh}
+.sort{cursor:pointer;user-select:none}
+.sort:hover{color:#805800;background-color:#fff8e4}
+.sort[aria-sort=ascending]::after{content:" ↑"}
+.sort[aria-sort=descending]::after{content:" ↓"}
+#app .btn.expand{font-size:21px;color:#626f83;width:34px;height:34px;border-radius:9px}
+#app .panel.expanded{position:fixed;inset:12px;z-index:100;overflow:auto;box-shadow:0 0 0 100vmax #23304c55}
+.expanded .table-wrap{max-height:calc(100dvh - 160px)}
+.expanded .panel-head{position:sticky;top:0;background:white;z-index:5;padding-block:6px}
+body:has(.expanded){overflow:hidden}
+.batchfoot,.history-row{margin-top:16px}
+#progress{color:#26624e;font-weight:650;margin-top:10px}
+#batch input:disabled{opacity:.47;cursor:default}
+.history-row .btn.active{background:#fff3ca;border-color:#efc24b;color:#654600}
+.plotScroll{overflow:auto;margin-block:16px}
+.plotScroll svg{display:block;max-height:390px}
+.insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px}
+.insights>div{background:#f6f8fa;border-radius:12px;padding:16px;line-height:1.55}
+.insights p{font-size:13px;margin-top:6px;color:#546176}
+.print-summary{display:none}
+.heat{padding:5px 8px;display:inline-block;border-radius:6px}
+.heat.positive{background:#e5f6ef}.heat.negative{background:#fff0eb}
+@media(min-width:781px){
+ #app .shell.compact{grid-template-columns:76px minmax(0,1fr)}
+ .compact .sidebar{padding:18px 10px}
+ .compact :is(.brand-caption,.nav-caption,.nav button span,.connection-card,.sidebar-bottom .btn){display:none}
+ .compact .nav button{justify-content:center;width:100%}
+ .compact .brand-logo{width:50px;height:44px;background-size:contain}
+}
+@media(max-width:1100px){
+ #app .context-panel .toolbar{grid-template-columns:minmax(0,1fr) 108px minmax(0,1fr)}
+ #app .context-panel .toolbar>.btn:last-child{grid-column:2/-1}
+}
+@media(max-width:780px){
+ #app .collapse{display:none}
+ #app .toolbar,#app .context-panel .toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ #app .toolbar .field{min-width:0}
+ #app .context-panel .field:nth-child(3),#app .toolbar .field:first-child:nth-last-child(5){grid-column:1/-1}
+ #app .context-panel .field:first-child{grid-column:auto}
+ #app .context-panel .toolbar>.btn:last-child{grid-column:auto}
+ #app .context-panel .month-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #app .panel-head>.row{max-width:100%}
+ #app .mobile-nav button{min-width:0;font-size:10px}
+ #app .plotScroll{margin-inline:-6px}
+ #app .panel,#app .metric{border-radius:13px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .btn,select,.month-grid button,.nav button{transition:background-color .15s,border-color .15s,box-shadow .15s}
+}
+@media print{
+ .print-summary{display:block;margin:10px 0}
+ .history-row,.expand,.collapse{display:none!important}
+ #app .panel{break-inside:auto;box-shadow:none}
+ .plotScroll,.table-wrap{overflow:visible;max-height:none}
+ .plotScroll svg{min-width:0!important}
+ .table{min-width:0!important;width:100%;font-size:8pt}
+ .table td,.table th{padding:4px;white-space:normal;overflow-wrap:anywhere;min-width:0!important}
+ tr{break-inside:avoid}
+ #app main .notice{display:block}
+}

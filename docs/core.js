@@ -92,5 +92,35 @@
   if(consecutive)return a[0]===b[0]?short[a[1]-1]+' – '+short[b[1]-1]+' '+a[0]:dateLabel(p[0])+' – '+dateLabel(p.at(-1));
   return p.length<=3?p.map(dateLabel).join(', '):p.length+' мес. · '+a[0]+(a[0]!==b[0]?'–'+b[0]:'');
  }
- return {unit,abcComparison,chartScale,periodLabel,months,short,norm,num,round,fmt,pct,delta,periodKey,dateLabel,passes,parseDelimited,prepare,identify,pick,group,compare,models,abc};
+
+function datedImport(rows,cat){
+ const groups=new Map();let current=null,first=0,lines=0;
+ for(let i=0;i<rows.length;i++){
+  const r=rows[i],s=String(r[0]??'').trim(),t=String(r[1]??'').trim();
+  if(!s&&!t)continue;
+  const m=s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if(m){
+   const [,day,mo,yr,h=0,mi=0,sec=0]=m;
+   if(+yr<1900||+yr>2200||+mo<1||+mo>12||+day<1||+day>new Date(+yr,+mo,0).getDate()||h>23||mi>59||sec>59)throw Error('Неверная дата, строка '+(i+1));
+   if(first)throw Error('Товар до первой даты, строка '+first+'. Разделите месячную и многолетнюю загрузку.');
+   const k=periodKey(+yr,+mo);
+   if(groups.has(k))throw Error('Повтор месяца '+dateLabel(k)+'. Объедините его в один блок, чтобы избежать дублей.');
+   current={k,year:+yr,month:+mo,expected:num(t),source:[],offset:i+1,raw:0};groups.set(k,current);continue;
+  }
+  if(/^\d{1,2}[./-]\d{1,2}[./-]\d{4}(?:\s|$)/.test(s))throw Error('Проверьте дату в строке '+(i+1));
+  if(/^(товар|наименование|название)$/i.test(s)&&/^(количество|кол-во)$/i.test(t))continue;
+  if(++lines>100000)throw Error('Разделите выгрузку на части до 100 000 товарных строк.');
+  if(!current){first ||=i+1;continue;}
+  current.source.push(r);if(Number.isFinite(num(t)))current.raw=round(current.raw+num(t));
+ }
+ if(!groups.size)return null;
+ return [...groups.values()].sort((a,b)=>a.k.localeCompare(b.k)).map(g=>{
+  const p=prepare(g.source,cat);
+  p.errors.forEach(x=>x.line+=g.offset);
+  delete g.source;
+  return {...g,...p,mismatch:!Number.isFinite(g.expected)||Math.abs(g.raw-g.expected)>.0005,blocked:!!p.errors.length||!p.rows.length};
+ });
+}
+
+ return {datedImport,unit,abcComparison,chartScale,periodLabel,months,short,norm,num,round,fmt,pct,delta,periodKey,dateLabel,passes,parseDelimited,prepare,identify,pick,group,compare,models,abc};
 });

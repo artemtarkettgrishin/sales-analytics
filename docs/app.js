@@ -1,7 +1,7 @@
 (()=>{'use strict';
 const C=SalesCore,$=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x])),E=esc,attr=esc;
 const memoryStorage=new Map();const today=new Date(),currentYear=today.getFullYear(),GAS=typeof google!=='undefined'&&google.script&&google.script.run;
-const NAV=[['dashboard','dashboard','Обзор'],['data','database','Данные продаж'],['abc','pie','ABC-анализ'],['products','box','Товары'],['catalog','layers','Справочники'],['settings','refresh','Синхронизация']];
+const NAV=[['dashboard','dashboard','Обзор'],['history','arrowUp','Динамика'],['data','database','Данные продаж'],['abc','pie','ABC-анализ'],['products','box','Товары'],['catalog','layers','Справочники'],['settings','refresh','Синхронизация']];
 const ICONS={
  dashboard:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
  database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/>',
@@ -23,7 +23,7 @@ const ICONS={
 };
 const icon=(name,cls='')=>'<svg class="ui-icon '+cls+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(ICONS[name]||'')+'</svg>';
 
-const EMPTY={stores:[],categories:[],years:[],aliases:[],warnings:[]}, storage={get(k){try{return localStorage.getItem(k)||memoryStorage.get(k)||null;}catch{return memoryStorage.get(k)||null;}},set(k,v){memoryStorage.set(k,v);try{localStorage.setItem(k,v);}catch{}}};
+const EMPTY={stores:[],categories:[],years:[],aliases:[],warnings:[]}, storage={get(k){try{return memoryStorage.get(k)||localStorage.getItem(k)||null;}catch{return memoryStorage.get(k)||null;}},set(k,v){memoryStorage.set(k,v);try{localStorage.setItem(k,v);}catch{if(k==='sa-demo-v1')notify('Демо превышает память браузера. Изменения доступны только до закрытия страницы.',true);}}};
 const S={mode:GAS?'gas':storage.get('sa-endpoint')?'remote':'demo',endpoint:storage.get('sa-endpoint')||'',token:'',catalog:EMPTY,rows:[],warnings:[],revision:'',busy:false,syncing:false,status:'',page:'dashboard',dialog:null,periodA:[],periodB:[],calYearA:currentYear,calYearB:currentYear-1,storesA:[],storesB:[],categories:[],separate:false,chartUnit:'м²',rankSort:'volume',level:'model',abcA:80,abcB:95,abcSearch:'',productSearch:'',productLevel:'model',productPage:0,abcPage:0,catTab:'stores',dataStore:'',dataYear:currentYear,dataMonth:1,dataCategory:'',dataSearch:'',dataPage:0,draftPage:0,draft:null,paste:'',journal:[],lastSync:null,started:false,scopeKey:'',loading:false,chartFocus:0,mobileMore:false,productUnit:'',lastError:'',draftBusy:false};
 try{S.token=sessionStorage.getItem('sa-token')||'';}catch{}
 const todayY=()=>new Date().getFullYear();
@@ -43,8 +43,11 @@ function seedDemo(){
 function demoGet(){try{const d=JSON.parse(storage.get('sa-demo-v1'));if(d&&d.rows&&d.categories)return d;}catch{}const d=seedDemo();storage.set('sa-demo-v1',JSON.stringify(d));return d;}
 function demoSave(d,action){d.revision=uid();d.logs.unshift([new Date().toISOString(),'Демо',action,'Локальные данные']);storage.set('sa-demo-v1',JSON.stringify(d));}
 function demoAPI(action,p={}){
- const d=demoGet();if(action==='catalog'){const {rows,logs,...c}=d;return c;}if(action==='revision')return {revision:d.revision};if(action==='data')return {rows:d.rows.filter(r=>(!p.storeIds?.length||p.storeIds.includes(r[0]))&&(!p.years?.length||p.years.includes(r[1]))&&(!p.categoryIds?.length||p.categoryIds.includes(r[3]))&&C.passes(r[4],d.categories.find(c=>c.id===r[3]))),revision:d.revision,warnings:[]};
- if(action==='logs')return {rows:d.logs};if(action==='replace'){const c=d.categories.find(c=>c.id===p.categoryId);const prep=C.prepare(p.rows,c);if(prep.errors.length)throw Error('Некорректные данные');d.rows=d.rows.filter(r=>!(r[0]===p.storeId&&r[1]===+p.year&&r[2]===+p.month&&r[3]===p.categoryId));d.rows.push(...prep.rows.map(r=>[p.storeId,+p.year,+p.month,p.categoryId,...r]));demoSave(d,'Замена данных');return {count:prep.rows.length,revision:d.revision};}
+ const d=demoGet();
+ if(p.expectedRevision&&p.expectedRevision!==d.revision)throw Error('Повторите проверку.');
+ if(action==='monthStatus'){const counts={};for(const [id,y,m,c] of d.rows)if(id===p.storeId&&c===p.categoryId&&p.years.includes(y)){const k=C.periodKey(y,m);counts[k]=(counts[k]||0)+1;}return {counts,revision:d.revision};}
+ if(action==='catalog'){const {rows,logs,...c}=d;return c;}if(action==='revision')return {revision:d.revision};if(action==='data')return {rows:d.rows.filter(r=>(!p.storeIds?.length||p.storeIds.includes(r[0]))&&(!p.years?.length||p.years.includes(r[1]))&&(!p.categoryIds?.length||p.categoryIds.includes(r[3]))&&C.passes(r[4],d.categories.find(c=>c.id===r[3]))),revision:d.revision,warnings:[]};
+ if(action==='logs')return {rows:d.logs};if(action==='replace'){const c=d.categories.find(c=>c.id===p.categoryId);const prep=C.prepare(p.rows,c);if(prep.errors.length)throw Error('Некорректные данные');d.rows=d.rows.filter(r=>!(r[0]===p.storeId&&r[1]===+p.year&&r[2]===+p.month&&r[3]===p.categoryId));for(const r of prep.rows)d.rows.push([p.storeId,+p.year,+p.month,p.categoryId,...r]);demoSave(d,'Замена данных');return {count:prep.rows.length,revision:d.revision};}
  if(action==='manage'){
   const k=p.kind,arr=d[k];if(!arr)throw Error('Неизвестный справочник');
   if(k==='years'){const i=arr.findIndex(x=>x.storeId===p.storeId&&x.year===+p.year);if(p.mode==='delete'){if(i>=0)arr.splice(i,1);d.rows=d.rows.filter(r=>!(r[0]===p.storeId&&r[1]===+p.year));}else{if(i>=0)throw Error('Год уже существует');arr.push({storeId:p.storeId,year:+p.year});}}
@@ -77,6 +80,8 @@ function applyCatalog(c,reset=false){
  const all=(selected,prior)=>prior.length>0&&prior.length===selected.length&&prior.every(x=>selected.includes(x));
  const wasAllA=all(S.storesA,oldActive),wasAllB=all(S.storesB,oldActive),wasAllCat=all(S.categories,oldCat);
  c.categories=c.categories.map(x=>({...x,unit:C.unit(x.unit)}));S.catalog=c;defaultFilters(reset);
+ if(reset||!S.history){historyInit();prefs(true)}
+ if(!c.categories.some(x=>x.id===S.history.cat)){S.history.cat=c.categories[0]?.id||'';S.history.item='';}
  if(!reset&&wasAllA)S.storesA=c.stores.filter(x=>!x.archived).map(x=>x.id);
  if(!reset&&wasAllB)S.storesB=c.stores.filter(x=>!x.archived).map(x=>x.id);
  if(!reset&&wasAllCat)S.categories=c.categories.map(x=>x.id);
@@ -84,17 +89,23 @@ function applyCatalog(c,reset=false){
 function activeDetails(){return document.querySelector('[data-details][open]')?.dataset.details||null;}
 function scopeKey(){return JSON.stringify(queryScope());}
 function queryScope(){
+ if(S.page==='history'&&S.history)return {storeIds:[],years:[...new Set(S.catalog.years.map(x=>+x.year).filter(y=>y>=S.history.from&&y<=S.history.to))]};
  if(S.page==='data')return {storeIds:S.dataStore?[S.dataStore]:['__none__'],years:[+S.dataYear]};
  const stores=[...new Set([...S.storesA,...(S.separate?S.storesB:S.storesA)])],years=[...new Set([...S.periodA,...S.periodB].map(x=>+x.split('-')[0]))];return {storeIds:stores.length?stores.sort():['__none__'],years:years.length?years.sort((a,b)=>a-b):[-1]};
 }
 async function loadData(renderAfter=true,force=false){
  const thisRequest=++loadData.seq;
- if(!['dashboard','abc','products','data'].includes(S.page)){S.loading=false;if(renderAfter)render(activeDetails());return true;}
+ if(!['dashboard','abc','products','data','history'].includes(S.page)){S.loading=false;if(renderAfter)render(activeDetails());return true;}
  const scope=queryScope(),id=JSON.stringify(scope);
  if(!force&&S.scopeKey===id&&!S.status){S.loading=false;if(renderAfter)render(activeDetails());return true;}
  S.loading=true;if(renderAfter)render(activeDetails());
  try{
-  const r=await request('data',scope);
+  const r={rows:[],warnings:[]};
+ for(const part of S.page==='history'?scope.years.map(year=>({...scope,years:[year]})):[scope]){
+ const chunk=await request('data',part);if(thisRequest!==loadData.seq)return false;
+ if(r.revision&&chunk.revision!==r.revision)throw Error('Таблица обновилась во время чтения. Повторите загрузку.');
+ r.revision=chunk.revision;for(const row of chunk.rows)r.rows.push(row);r.warnings.push(...(chunk.warnings||[]));
+ }
   if(thisRequest!==loadData.seq||id!==scopeKey())return false;
   S.rows=r.rows;S.warnings=r.warnings||[];S.scopeKey=id;S.loading=false;S.lastSync=new Date();S.status='';
   if(renderAfter)render(activeDetails());return true;
@@ -120,15 +131,15 @@ async function sync(force=false){
 async function start(reset=false){
  S.busy=true;render();try{const c=await request('catalog');applyCatalog(c,reset);const ok=await loadData(false,true);if(ok){S.revision=c.revision;S.lastSync=new Date();S.status='';}}catch(e){S.status=e.message;notify(e.message,true);}finally{S.busy=false;render();}
 }
-function logout(message=true){if(message&&S.token)request('logout').catch(()=>{});S.token='';try{sessionStorage.removeItem('sa-token');}catch{}S.catalog=EMPTY;S.rows=[];S.started=false;S.draft=null;S.scopeKey='';S.revision='';loadData.seq++;render();}
+function logout(message=true){if(message&&S.token)request('logout').catch(()=>{});S.token='';try{sessionStorage.removeItem('sa-token');}catch{}S.batch=null;S.page='dashboard';S.paste='';S.catalog=EMPTY;S.rows=[];S.started=false;S.draft=null;S.scopeKey='';S.revision='';loadData.seq++;render();}
 function statusText(){return S.status?'Ошибка связи':S.syncing?'Синхронизация…':S.mode==='demo'?'Демо-режим':'Google Sheets подключён';}
 function statusDot(){return '<span class="dot '+(S.status?'fail':S.mode==='demo'?'demo':'')+'"></span>';}
 function updateStatus(){document.querySelectorAll('[data-status]').forEach(x=>x.innerHTML=statusDot()+E(statusText()));document.querySelectorAll('[data-last]').forEach(x=>x.textContent=S.lastSync?'Проверено '+S.lastSync.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Ожидание синхронизации');}
 function navMarkup(mobile=false){
  const items=mobile?NAV.slice(0,4):NAV;
- const entry=([id,ico,label])=>'<button data-nav="'+id+'" class="'+(S.page===id?'active':'')+'"'+(S.page===id?' aria-current="page"':'')+'>'+icon(ico)+'<span>'+E(mobile?(id==='data'?'Данные':label):label)+'</span></button>';
- if(mobile)return items.map(entry).join('')+'<button data-act="moreNav" class="'+(['catalog','settings'].includes(S.page)?'active':'')+'" aria-expanded="'+S.mobileMore+'">'+icon('more')+'<span>Ещё</span></button>';
- return '<div class="nav-group"><div class="nav-caption">Аналитика</div>'+items.slice(0,4).map(entry).join('')+'</div><div class="nav-group"><div class="nav-caption">Управление</div>'+items.slice(4).map(entry).join('')+'</div>';
+ const entry=([id,ico,label])=>'<button title="'+E(label)+'" data-nav="'+id+'" class="'+(S.page===id?'active':'')+'"'+(S.page===id?' aria-current="page"':'')+'>'+icon(ico)+'<span>'+E(mobile?(id==='data'?'Данные':id==='abc'?'ABC':label):label)+'</span></button>';
+ if(mobile)return items.map(entry).join('')+'<button data-act="moreNav" class="'+(['catalog','settings','products'].includes(S.page)?'active':'')+'" aria-expanded="'+S.mobileMore+'">'+icon('more')+'<span>Ещё</span></button>';
+ return '<div class="nav-group"><div class="nav-caption">Аналитика</div>'+items.slice(0,5).map(entry).join('')+'</div><div class="nav-group"><div class="nav-caption">Управление</div>'+items.slice(5).map(entry).join('')+'</div>';
 }
 function loginPage(){return '<div class="login-screen"><form id="loginForm" class="login-card"><div class="brand-logo" role="img" aria-label="Главпол"></div><h1>Аналитика продаж</h1><p class="muted">Войдите, чтобы получить доступ к данным сети.</p>'+(S.mode==='gas'?'':'<div class="field"><label>URL веб-приложения Google Apps Script</label><input name="endpoint" type="url" required placeholder="https://script.google.com/macros/s/…/exec" value="'+E(S.endpoint)+'"></div>')+'<div class="field"><label>Пароль</label><input name="password" type="password" autocomplete="current-password" required placeholder="Пароль из настроек Apps Script"></div>'+(S.status?'<div class="notice error">'+E(S.status)+'</div>':'')+'<button class="btn primary" type="submit">Войти</button><button type="button" class="btn" data-act="demo">Открыть демо без подключения</button><p class="small muted">Пароль проверяется на стороне Apps Script. Реальные продажи не хранятся в GitHub.</p>'+(S.mode!=='gas'&&/^https:\/\/script\.google\.com\/macros\/s\/[^/?]+\/exec\/?$/.test(S.endpoint)?'<a class="btn" href="'+E(S.endpoint)+'" target="_blank" rel="noopener noreferrer">Открыть приложение через Google ↗</a>':'')+'</form></div>';}
 function pageHead(title,sub,actions=''){return '<div class="page-head"><div><h1>'+title+'</h1><p>'+sub+'</p></div><div class="row">'+actions+'</div></div>';}
@@ -242,10 +253,10 @@ function dataPage(){
  const draft=S.draft,draftList=draft?paginate(draft.rows,S.draftPage,12):null;const ready=enabled&&!S.busy&&!S.loading&&S.scopeKey===scopeKey();
  return pageHead('Данные продаж','Управление продажами по магазину, году, месяцу и категории',button('Справочники','goCatalog')+button('Синхронизировать','sync'))+
  '<section class="panel context-panel"><div class="panel-head"><h2>Период загрузки</h2></div><div class="toolbar"><div class="field"><label>Магазин</label><select data-field="dataStore">'+opt(S.catalog.stores,S.dataStore,x=>x.name+(x.archived?' (архив)':''),x=>x.id)+'</select></div><div class="field"><label>Год</label><select data-field="dataYear">'+opt(ys,S.dataYear)+'</select></div><div class="field"><label>Категория</label><select data-field="dataCategory">'+opt(S.catalog.categories,S.dataCategory,x=>x.name+' · '+x.unit,x=>x.id)+'</select></div>'+button('+ Год','editYear','sm')+button('+ Категория','editCategory','sm')+'</div><div class="month-grid data-months">'+C.short.map((m,i)=>'<button data-act="dataMonth" data-month="'+(i+1)+'" class="'+(S.dataMonth===i+1?'selected':'')+'">'+m+'<span class="month-count">'+(monthCounts.has(i+1)?monthCounts.get(i+1)+' строк':'—')+'</span></button>').join('')+'</div></section>'+
- (!enabled?'<section class="panel empty-onboard">'+empty('Сначала настройте структуру','Создайте магазин, год и категорию, чтобы загрузить продажи.')+'<div class="row center">'+button('Создать магазин','editStore','primary')+button('Создать год','editYear')+button('Создать категорию','editCategory')+'</div></section>':
+ (S.batch?batchPanel():!enabled&&store&&S.dataCategory?importBox():!enabled?'<section class="panel empty-onboard">'+empty('Сначала настройте структуру','Создайте магазин, год и категорию, чтобы загрузить продажи.')+'<div class="row center">'+button('Создать магазин','editStore','primary')+button('Создать год','editYear')+button('Создать категорию','editCategory')+'</div></section>':
  '<div class="cards">'+metric('Продажи категории',fmt(total(group)),cat.unit,'<span class="muted">'+C.months[S.dataMonth-1]+' '+S.dataYear+'</span>',true)+metric('Исходные позиции',fmt(group.length), '','<span class="muted">Единицы ширины сохраняются</span>')+metric('Модели',fmt(C.models(group,S.catalog).length),'','<span class="muted">После объединения</span>')+'</div>'+
- '<div class="split import-split"><section class="panel"><div class="panel-head"><div><h2>Загрузить продажи</h2><p class="small muted">Столбец A — товар, B — количество</p></div></div><div class="import-area"><label class="drop-zone" id="dropZone" for="files"><div class="drop-icon">'+icon('upload')+'</div><strong>Перетащите файл или выберите</strong><span>Excel, CSV · можно несколько файлов</span><input id="files" type="file" accept=".xlsx,.xls,.csv,.tsv,.txt" multiple></label><div class="small muted">Первый лист каждого Excel-файла. Несколько файлов объединяются.</div><hr class="subtle-rule"><label class="field-label" for="paste">Или вставьте два столбца из Excel</label><textarea id="paste" placeholder="Линолеум Juteks Motiv Danish OAK 2 (3м)&#9;158,250">'+E(S.paste)+'</textarea><div class="row">'+button('Проверить вставку','preview','primary')+button('Добавить вручную','manual','sm',!ready?'disabled':'')+button('Редактировать текущие','editCurrent','sm',!ready?'disabled':'')+'</div></div><p class="small muted" style="margin-top:10px">Подтверждённая загрузка заменит данные только выбранных магазина, года, месяца и категории. Остальные данные не изменятся.</p></section><section class="panel"><div class="panel-head"><div><h2>Предпросмотр импорта</h2><p class="small muted">'+E(store?.name||'')+' · '+E(C.months[S.dataMonth-1])+' '+S.dataYear+' · '+E(cat.name)+'</p></div>'+(draft?button('Очистить','clearDraft','sm'):'')+'</div>'+(draft?'<div class="row"><span class="chip green">Строк: '+draft.rows.length+'</span><span class="chip">Дубли: '+draft.duplicates+'</span><span class="chip gold">Исключено: '+draft.excluded.length+'</span><span class="chip '+(draft.errors.length?'red':'')+'">Ошибки: '+draft.errors.length+'</span></div><p style="margin:12px 0">Итого: <b>'+fmt(draft.total)+' '+E(cat.unit)+'</b></p>'+(draft.errors.length?'<div class="notice error">Исправьте ошибки перед сохранением. '+draft.errors.slice(0,8).map(x=>'<p>Строка '+x.line+': <b>'+E(x.name||'без названия')+'</b> · '+E(x.value??'')+' — '+E(x.reason)+'</p>').join('')+'</div>':'')+(draft.excluded.length?'<details><summary class="small muted">Исключённые позиции (до 15)</summary><p class="small muted">'+draft.excluded.slice(0,15).map(x=>E(x.name)).join('<br>')+'</p></details>':'')+table(['Товар','Количество'],draftList.items.map(x=>[E(x[0]),fmt(x[1])]))+pagination(draftList,'draft')+'<div style="margin-top:12px">'+button('Подтвердить замену','commitImport','primary',(draft.errors.length||!draft.rows.length||!ready||!sameTarget(draft.target,targetGroup()))?'disabled':'')+'</div>':empty('Ожидает данные','Выберите Excel-файл или вставьте строки, чтобы проверить импорт.'))+'</section></div>'+
- '<section class="panel"><div class="panel-head"><h2>Загруженные позиции</h2><div class="row"><input class="input search-input" data-field="dataSearch" value="'+E(S.dataSearch)+'" placeholder="Поиск позиции">'+button('Excel','exportData','sm')+button('Очистить категорию','deleteGroup','danger sm',!ready||!group.length?'disabled':'')+'</div></div>'+table(['Наименование','Количество','Модель','Производитель','Коллекция'],p.items.map(r=>{const i=C.identify(r[4],cat,S.catalog.aliases);return [E(r[4]),fmt(r[5])+' '+E(cat.unit),E(i.model),E(i.brand),E(i.collection)];}))+pagination(p,'data')+'</section>');
+ '<div class="split import-split"><section class="panel"><div class="panel-head"><div><h2>Загрузить продажи</h2><p class="small muted">A — товар, B — количество. Без дат — выбранный месяц. С датами — до 100 000 товарных строк за несколько лет.</p></div></div><div class="import-area"><label class="drop-zone" id="dropZone" for="files"><div class="drop-icon">'+icon('upload')+'</div><strong>Перетащите файл или выберите</strong><span>Excel, CSV · можно несколько файлов</span><input id="files" type="file" accept=".xlsx,.xls,.csv,.tsv,.txt" multiple></label><div class="small muted">Первый лист каждого Excel-файла. Несколько файлов объединяются.</div><hr class="subtle-rule"><label class="field-label" for="paste">Или вставьте два столбца из Excel</label><textarea id="paste" placeholder="Линолеум Juteks Motiv Danish OAK 2 (3м)&#9;158,250">'+E(S.paste)+'</textarea><div class="row">'+button('Проверить вставку','preview','primary')+button('Добавить вручную','manual','sm',!ready?'disabled':'')+button('Редактировать текущие','editCurrent','sm',!ready?'disabled':'')+'</div></div><p class="small muted" style="margin-top:10px">Подтверждённая загрузка заменит данные только выбранных магазина, года, месяца и категории. Остальные данные не изменятся.</p></section><section class="panel"><div class="panel-head"><div><h2>Предпросмотр импорта</h2><p class="small muted">'+E(store?.name||'')+' · '+E(C.months[S.dataMonth-1])+' '+S.dataYear+' · '+E(cat.name)+'</p></div>'+(draft?button('Очистить','clearDraft','sm'):'')+'</div>'+(draft?'<div class="row"><span class="chip green">Строк: '+draft.rows.length+'</span><span class="chip">Дубли: '+draft.duplicates+'</span><span class="chip gold">Исключено: '+draft.excluded.length+'</span><span class="chip '+(draft.errors.length?'red':'')+'">Ошибки: '+draft.errors.length+'</span></div><p style="margin:12px 0">Итого: <b>'+fmt(draft.total)+' '+E(cat.unit)+'</b></p>'+(draft.errors.length?'<div class="notice error">Исправьте ошибки перед сохранением. '+draft.errors.slice(0,8).map(x=>'<p>Строка '+x.line+': <b>'+E(x.name||'без названия')+'</b> · '+E(x.value??'')+' — '+E(x.reason)+'</p>').join('')+'</div>':'')+(draft.excluded.length?'<details><summary class="small muted">Исключённые позиции (до 15)</summary><p class="small muted">'+draft.excluded.slice(0,15).map(x=>E(x.name)).join('<br>')+'</p></details>':'')+table(['Товар','Количество'],draftList.items.map(x=>[E(x[0]),fmt(x[1])]))+pagination(draftList,'draft')+'<div style="margin-top:12px">'+button('Подтвердить замену','commitImport','primary',(draft.errors.length||!draft.rows.length||!ready||!sameTarget(draft.target,targetGroup()))?'disabled':'')+'</div>':empty('Ожидает данные','Выберите Excel-файл или вставьте строки, чтобы проверить импорт.'))+'</section></div>'+
+ '<section class="panel"><div class="panel-head"><h2>Загруженные позиции</h2><div class="row"><input class="input search-input" data-field="dataSearch" value="'+E(S.dataSearch)+'" placeholder="Поиск позиции">'+button('Excel за месяц','exportData','sm')+button('За все годы','allData','sm')+button('Очистить категорию','deleteGroup','danger sm',!ready||!group.length?'disabled':'')+'</div></div>'+table(['Наименование','Количество','Модель','Производитель','Коллекция'],p.items.map(r=>{const i=C.identify(r[4],cat,S.catalog.aliases);return [E(r[4]),fmt(r[5])+' '+E(cat.unit),E(i.model),E(i.brand),E(i.collection)];}))+pagination(p,'data')+'</section>');
 }
 function catalogPage(){
  const tab=S.catTab,c=S.catalog;
@@ -265,12 +276,13 @@ function render(preserve=null){
  const oldChart=$('.chart-container'),chartScroll=oldChart?.scrollLeft||0,active=document.activeElement,field=active?.dataset?.field,action=active?.dataset?.act,activeId=active?.id,activeDataset=active?.dataset?{...active.dataset}:null,selection=typeof active?.selectionStart==='number'?[active.selectionStart,active.selectionEnd]:null;
  if(S.mode!=='demo'&&!S.token){$('#app').innerHTML=loginPage();return;}
  const title=NAV.find(n=>n[0]===S.page)?.[2]||'Аналитика';
- const contents=({dashboard,data:dataPage,abc:abcPage,products:productsPage,catalog:catalogPage,settings:settingsPage}[S.page]||dashboard)();
+ const contents=({dashboard,history:timeline,data:dataPage,abc:abcPage,products:productsPage,catalog:catalogPage,settings:settingsPage}[S.page]||dashboard)();
  const banner=S.mode==='demo'?'<div class="demo-banner"><div>'+icon('info')+'<span><b>Демонстрационный режим</b><span class="demo-hint"> · данные вымышленные</span></span></div>'+button('Подключить таблицу','goSettings','sm')+'</div>':'';
  const warns=[...(S.catalog.warnings||[]),...S.warnings];const warnHtml=warns.length?'<details class="notice warning-list"><summary>'+icon('warning')+' Предупреждения: '+warns.length+'</summary>'+warns.map(x=>'<p>'+E(x)+'</p>').join('')+'</details>':'';
  const more=S.mobileMore?'<div class="mobile-menu-scrim" data-act="moreNav"></div><div class="mobile-menu" role="dialog" aria-label="Дополнительные разделы"><div class="panel-head"><h2>Управление</h2><button class="btn icon" data-act="moreNav" aria-label="Закрыть">×</button></div>'+NAV.slice(4).map(([id,i,l])=>'<button class="mobile-menu-item" data-nav="'+id+'">'+icon(i)+'<span>'+E(l)+'</span>'+icon('chevron')+'</button>').join('')+'</div>':'';
- $('#app').innerHTML='<div class="shell"><aside class="sidebar"><div class="brand"><div class="brand-logo" role="img" aria-label="Главпол — напольные покрытия"></div><div class="brand-caption">Аналитика продаж</div></div><nav class="nav" aria-label="Основная навигация">'+navMarkup()+'</nav><div class="sidebar-bottom"><button class="connection-card" data-nav="settings"><div class="connection-icon">'+icon('database')+'</div><div><div class="status-dots" data-status>'+statusDot()+E(statusText())+'</div><div class="status-caption" data-last>Ожидание синхронизации</div></div>'+icon('chevron')+'</button>'+(S.mode!=='demo'?button('Выйти','logout','subtle'):'')+'</div></aside><div class="workspace"><header class="topbar"><div class="topbar-title"><span class="mobile-brand">Главпол</span><span class="desktop-crumb">Аналитика продаж</span>'+icon('chevron')+'<b>'+E(title)+'</b></div><div class="topbar-actions"><div class="topbar-sync"><div class="status-dots" data-status>'+statusDot()+E(statusText())+'</div><span class="status-caption" data-last></span></div>'+button('↻','sync','icon','title="Обновить данные"')+'</div></header><main class="main" aria-busy="'+(S.loading||S.busy)+'">'+banner+warnHtml+(S.status?'<div class="notice error">'+icon('warning')+'<div><b>Не удалось обновить данные</b><p>'+E(S.status)+'</p></div>'+button('Повторить','sync','sm')+'</div>':'')+((S.loading||S.busy)?'<div class="load-status" role="status"><span class="spinner"></span>Загрузка данных…</div>':'')+contents+'</main></div><nav class="mobile-nav" aria-label="Мобильная навигация">'+navMarkup(true)+'</nav>'+more+'</div>';
+ $('#app').innerHTML='<div class="shell '+(S.collapsed?'compact':'')+'"><aside class="sidebar"><div class="brand"><div class="brand-logo" role="img" aria-label="Главпол — напольные покрытия"></div><div class="brand-caption">Аналитика продаж · 3.0</div></div><nav class="nav" aria-label="Основная навигация">'+navMarkup()+'</nav><div class="sidebar-bottom"><button class="connection-card" data-nav="settings"><div class="connection-icon">'+icon('database')+'</div><div><div class="status-dots" data-status>'+statusDot()+E(statusText())+'</div><div class="status-caption" data-last>Ожидание синхронизации</div></div>'+icon('chevron')+'</button>'+(S.mode!=='demo'?button('Выйти','logout','subtle'):'')+'</div></aside><div class="workspace"><header class="topbar"><div class="topbar-title"><button class="collapse btn icon" aria-label="Свернуть или раскрыть меню" data-act="collapse">'+icon(S.collapsed?'chevron':'left')+'</button><span class="mobile-brand">Главпол</span><span class="desktop-crumb">Аналитика продаж</span>'+icon('chevron')+'<b>'+E(title)+'</b></div><div class="topbar-actions"><div class="topbar-sync"><div class="status-dots" data-status>'+statusDot()+E(statusText())+'</div><span class="status-caption" data-last></span></div>'+button('↻','sync','icon','title="Обновить данные"')+'</div></header><main class="main" aria-busy="'+(S.loading||S.busy)+'">'+banner+warnHtml+(S.status?'<div class="notice error">'+icon('warning')+'<div><b>Не удалось обновить данные</b><p>'+E(S.status)+'</p></div>'+button('Повторить','sync','sm')+'</div>':'')+((S.loading||S.busy)?'<div class="load-status" role="status"><span class="spinner"></span>Загрузка данных…</div>':'')+contents+'</main></div><nav class="mobile-nav" aria-label="Мобильная навигация">'+navMarkup(true)+'</nav>'+more+'</div>';
  updateStatus();
+ prefs();decorate();
  if(preserve){const target=document.querySelector('[data-details="'+preserve+'"]');if(target)target.open=true;}
  document.querySelectorAll('.selector').forEach(x=>x.addEventListener('toggle',()=>{if(x.open)document.querySelectorAll('.selector[open]').forEach(y=>{if(y!==x)y.open=false;});}));
  document.querySelectorAll('.field').forEach((el,i)=>{const label=el.querySelector('label'),control=el.querySelector('input,select,textarea');if(label&&control){if(!control.id)control.id='field-'+S.page+'-'+i;label.htmlFor=control.id;}else if(label){const summary=el.querySelector('summary');if(summary)summary.setAttribute('aria-label',label.textContent.trim()+': '+summary.textContent.trim());}});
@@ -317,24 +329,36 @@ function editYear(){if(!S.catalog.stores.length){notify('Сначала созд
 function editAlias(match=''){const x=S.catalog.aliases.find(a=>C.norm(a.match)===C.norm(match));modal('Объединить модели',valueFields('match','Исходная модель',x?.match||match,'text','required')+valueFields('model','Единое название',x?.model||match,'text','required')+valueFields('brand','Производитель',x?.brand||'')+valueFields('collection','Коллекция',x?.collection||'')+'<p class="small muted">Создайте такое правило для каждого варианта написания, который нужно объединить. Исходные данные не изменятся.</p>',f=>manage({kind:'aliases',mode:'save',match:f.get('match').trim(),model:f.get('model').trim(),brand:f.get('brand'),collection:f.get('collection')}));}
 function targetGroup(){return {storeId:S.dataStore,year:+S.dataYear,month:+S.dataMonth,categoryId:S.dataCategory};}
 function sameTarget(a,b){return !!a&&!!b&&a.storeId===b.storeId&&a.year===b.year&&a.month===b.month&&a.categoryId===b.categoryId;}
-function discardDraft(){if(S.draft||S.paste.trim()){if(!confirm('Сменить раздел или период? Несохранённые данные будут очищены.'))return false;S.paste='';S.draft=null;}return true;}
+function discardDraft(){if(S.saving)return false;if(S.batch?.groups.some(g=>g.on)||S.draft||S.paste.trim()){if(!confirm('Сменить раздел или период? Несохранённые данные будут очищены.'))return false;S.paste='';S.draft=null;}S.batch=null;return true;}
 function previewRows(rows,target=targetGroup()){
+ if(S.busy||!sameTarget(target,targetGroup()))return;
+ S.draft=null;S.batch=null;render();
+ const groups=C.datedImport(rows,catBy(target.categoryId));if(groups)return inspectBatch(groups);
  if(!S.dataCategory||!S.catalog.years.some(y=>y.storeId===target.storeId&&y.year===target.year)||!sameTarget(target,targetGroup())){notify('Выберите магазин, год, месяц и категорию. Период загрузки изменился.',true);return;}
  S.draft={...C.prepare(rows,catBy(target.categoryId)),target,checkedRevision:S.revision};S.draftPage=0;render();
  notify('Предпросмотр: '+S.draft.rows.length+' строк; ошибок '+S.draft.errors.length+'.');
 }
 let xlsxPromise;async function xlsx(){if(globalThis.XLSX)return globalThis.XLSX;if(!xlsxPromise)xlsxPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';s.async=true;s.onload=()=>globalThis.XLSX?resolve(globalThis.XLSX):reject(Error('Библиотека Excel не загрузилась'));s.onerror=()=>reject(Error('Библиотека Excel недоступна. Используйте CSV или вставку столбцов.'));document.head.append(s);});try{return await xlsxPromise;}catch(e){xlsxPromise=null;throw e;}}
 async function fileImport(files){
- if(!files.length||S.draftBusy)return;
- const target=targetGroup(),all=[];S.draftBusy=true;notify('Чтение '+files.length+' файл(ов)…');
+ if(!files.length||S.draftBusy||S.busy)return;
+ const target=targetGroup(),all=[];S.draftBusy=true;S.draft=null;S.paste='';render();notify('Чтение '+files.length+' файл(ов)…');
  try{
-  for(const f of files){if(/\.(csv|tsv|txt)$/i.test(f.name)){all.push(...C.parseDelimited(await f.text()));}else{const X=await xlsx(),wb=X.read(await f.arrayBuffer(),{type:'array',cellFormula:false,cellHTML:false});const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''});all.push(...rows);}}
+  for(const f of files){if(/\.(csv|tsv|txt)$/i.test(f.name)){for(const row of C.parseDelimited(await f.text()))all.push(row);}else{const X=await xlsx(),wb=X.read(await f.arrayBuffer(),{type:'array',cellNF:true,cellFormula:false,cellHTML:false});const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''});const sheet=wb.Sheets[wb.SheetNames[0]],base=X.utils.decode_range(sheet['!ref']||'A1').s;
+ for(const [i,row] of rows.entries()){
+ if(typeof row[0]==='number'){
+ const cell=sheet[X.utils.encode_cell({r:base.r+i,c:base.c})];
+ if(cell?.z&&X.SSF.is_date(cell.z)){
+ const dt=X.SSF.parse_date_code(row[0],{date1904:!!wb.Workbook?.WBProps?.date1904});
+ if(!dt)throw Error('Ошибка даты Excel в строке '+(i+1));row[0]=[dt.d,dt.m,dt.y].join('.');
+ }}
+ all.push(row);
+ }}}
   if(S.page!=='data'||!sameTarget(target,targetGroup()))throw Error('Период загрузки изменился. Выберите файл заново.');
-  previewRows(all,target);
+  await previewRows(all,target);
  }catch(e){notify(e.message,true);}finally{S.draftBusy=false;}
 }
 async function commitImport(clear=false){
- if(S.busy||S.loading||S.scopeKey!==scopeKey())return;
+ if(S.busy||S.draftBusy||S.loading||S.scopeKey!==scopeKey())return;
  const target=targetGroup(),d=clear?{rows:[],errors:[],target}:S.draft;
  if(!d||d.errors.length||(!clear&&!d.rows.length))return;
  if(!sameTarget(d.target,target)){notify('Период изменился. Проверьте импорт заново.',true);return;}
@@ -354,8 +378,34 @@ document.addEventListener('submit',async e=>{
  if(e.target.id==='modalForm'){e.preventDefault();try{await S.dialog(new FormData(e.target));}catch{}return;}
 });
 document.addEventListener('click',async e=>{
+ if(S.saving)return;
  const nav=e.target.closest('[data-nav]');if(nav){changePage(nav.dataset.nav);return;}
  const t=e.target.closest('[data-act]');if(!t)return;e.preventDefault();const a=t.dataset.act,d=t.dataset,which=d.which,detail=t.closest('[data-details]')?.dataset.details;
+ if(a==='collapse'){S.collapsed=!S.collapsed;render();return;}
+ if(a==='allData'){
+ if(S.busy)return;const {storeId,categoryId}=targetGroup(),output=[];
+ const name=storeBy(storeId).name+' — '+catBy(categoryId).name;S.busy=true;render();
+ try{let rev;for(const year of S.catalog.years.filter(x=>x.storeId===storeId).map(x=>x.year).sort((a,b)=>a-b)){
+ const part=await request('data',{years:[year],storeIds:[storeId],categoryIds:[categoryId]});
+ if(rev&&rev!==part.revision)throw Error('Данные изменились во время выгрузки. Повторите.');
+ rev=part.revision;
+ for(let m=1;m<=12;m++){const list=part.rows.filter(r=>r[2]===m);if(!list.length)continue;
+ output.push([new Date(year,m,0).getDate()+'.'+String(m).padStart(2,'0')+'.'+year+' 23:59:59',total(list)]);
+ for(const r of list)output.push([r[4],r[5]]);
+ }}
+ if(output.length)await exportRows(name,output);else notify('Нет данных');
+ }catch(e){notify(e.message,true);}finally{S.busy=false;render();}return;
+ }
+ if(a==='historyExcel'){if(S.report)exportRows('Динамика',S.report);else notify('Дождитесь загрузки данных');return;}
+ if(a==='paginate'&&which==='matrix'){S.history.page=Math.max(0,S.history.page+Number(d.step));render();return;}
+ if(['allMonths','commonMonths','histMonth'].includes(a)){
+ const h=S.history,m=+d.i;
+ const months=a==='allMonths'?C.short.map((_,i)=>i+1):a==='commonMonths'?(S.report&&S.common||[]):h.months.includes(m)?h.months.filter(x=>x!==m):[...h.months,m];
+ if(!months.length)return notify(a==='commonMonths'?'Общих месяцев нет':'Оставьте хотя бы один месяц',true);
+ h.months=months.slice().sort((x,y)=>x-y);h.page=0;render();return;}
+ if(a==='saveBatch'){await saveBatch();return;}
+ if(a==='closeBatch'){S.batch=null;S.paste='';render();return;}
+ if(['fresh','every','none'].includes(a)){for(const g of S.batch.groups)g.on=!g.done&&!g.blocked&&(a==='every'||a==='fresh'&&!g.old);render();return;}
  if(a==='closeDetails'){t.closest('details').open=false;loadData();return;}
  if(a==='calendarYear'){S['calYear'+which]+=+d.step;render(detail);return;}
  if(a==='toggleMonth'){const key=C.periodKey(S['calYear'+which],+d.month),p='period'+which;S[p]=S[p].includes(key)?S[p].filter(x=>x!==key):[...S[p],key];refilter(detail);return;}
@@ -373,15 +423,25 @@ document.addEventListener('click',async e=>{
  if(a==='deleteStore'||a==='deleteCategory'||a==='deleteYear'||a==='deleteAlias'){const label=a==='deleteStore'?storeBy(d.id).name:a==='deleteCategory'?catBy(d.id).name:a==='deleteYear'?storeBy(d.store).name+' · '+d.year:d.match||'';if(!await confirmAction('Точно хотите удалить?',label+(a==='deleteYear'?'\nВсе продажи выбранного года будут удалены без корзины.':'\nУдаление невозможно отменить.'),'Удалить',true))return;const p={kind:{deleteStore:'stores',deleteCategory:'categories',deleteYear:'years',deleteAlias:'aliases'}[a],mode:'delete',id:d.id,storeId:d.store,year:+d.year,match:d.match};try{await manage(p);}catch{}return;}
  if(a==='closeModal'){$('#dialog').close();return;}
  if(a==='dataMonth'){if(!discardDraft())return;S.dataMonth=+d.month;S.dataPage=0;render();return;}
- if(a==='preview'){S.paste=$('#paste')?.value||'';try{previewRows(C.parseDelimited(S.paste));}catch(e){notify(e.message,true);}return;}
+ if(a==='preview'){if(S.draftBusy)return;S.paste=$('#paste')?.value||'';try{await previewRows(C.parseDelimited(S.paste));}catch(e){notify(e.message,true);}return;}
  if(a==='manual'){if(S.loading||S.scopeKey!==scopeKey())return;modal('Добавить позицию',valueFields('name','Наименование','','text','required')+valueFields('qty','Количество','','text','required placeholder="10,250"'),f=>{const qty=C.num(f.get('qty'));if(!Number.isFinite(qty)){notify('Некорректное количество',true);throw Error('qty');}if(S.draft?.errors.length){notify('Исправьте ошибки предпросмотра, прежде чем добавлять строку.',true);throw Error('preview errors');}const rows=S.draft?S.draft.rows:selectedRows().map(r=>[r[4],r[5]]);previewRows([...rows,[f.get('name'),qty]]);$('#dialog').close();},'В предпросмотр');return;}
  if(a==='editCurrent'){S.paste=selectedRows().map(r=>r[4]+'\t'+String(r[5]).replace('.',',')).join('\n');render();return;}
  if(a==='clearDraft'){S.draft=null;S.paste='';render();return;}if(a==='commitImport'){await commitImport();return;}if(a==='deleteGroup'){await commitImport(true);return;}
- if(a==='print'){if(S.page==='abc'){S.printAll=true;render();try{window.print();}finally{S.printAll=false;render();}}else window.print();return;}if(['exportDashboard','exportABC','exportProducts','exportData'].includes(a)&&(S.loading||S.scopeKey!==scopeKey())){notify('Дождитесь загрузки данных для отчёта.',true);return;}if(a==='exportDashboard'){exportDashboard();return;}if(a==='exportABC'){exportABC();return;}if(a==='exportProducts'){exportProducts();return;}if(a==='exportData'){exportRows('Продажи-'+S.dataYear+'-'+S.dataMonth,[['Наименование','Количество'],...selectedRows().map(r=>[r[4],r[5]])]);return;}
+ if(a==='print'){if(['abc','history'].includes(S.page)){S.printAll=true;render();try{window.print();}finally{S.printAll=false;render();}}else window.print();return;}if(['exportDashboard','exportABC','exportProducts','exportData'].includes(a)&&(S.loading||S.scopeKey!==scopeKey())){notify('Дождитесь загрузки данных для отчёта.',true);return;}if(a==='exportDashboard'){exportDashboard();return;}if(a==='exportABC'){exportABC();return;}if(a==='exportProducts'){exportProducts();return;}if(a==='exportData'){exportRows('Продажи-'+S.dataYear+'-'+S.dataMonth,[['Наименование','Количество'],...selectedRows().map(r=>[r[4],r[5]])]);return;}
  if(a==='resetABC'){S.abcA=80;S.abcB=95;render();return;}if(a==='paginate'){const k={abc:'abcPage',products:'productPage',data:'dataPage',draft:'draftPage'}[which];S[k]=Math.max(0,S[k]+Number(d.step));render();return;}
 });
 document.addEventListener('change',async e=>{
  const t=e.target,f=t.dataset.field;
+ if(S.saving)return;
+ if(f==='batch'){
+ S.batch.groups[+t.value].on=t.checked;
+ const selected=S.batch.groups.filter(g=>g.on&&!g.done);
+ const label=$('#batch .batchfoot b'),save=$('#batch [data-act="saveBatch"]');
+ if(label&&save){label.textContent=selected.length+' мес. · '+fmt(selected.reduce((n,g)=>n+g.total,0))+' '+catBy(S.batch.categoryId).unit;save.disabled=!selected.length||S.busy;}else render();return;}
+ if(t.dataset.h){const h=S.history,k=t.dataset.h;h[k]=['from','to'].includes(k)?+t.value:t.value;
+ if(h.from>h.to){if(k==='from')h.to=h.from;else h.from=h.to;}
+ if(['level','cat','from','to'].includes(k))h.item='';
+ h.page=0;h.search='';refilter();return;}
  if(f==='calendarYear'){S['calYear'+t.dataset.which]=+t.value;render('period'+t.dataset.which);return;}
  if(t.id==='files'){await fileImport([...t.files]);return;}
  if(f==='filter'){const k=t.dataset.which;S[k]=t.checked?[...new Set([...S[k],t.value])]:S[k].filter(x=>x!==t.value);refilter(t.closest('[data-details]')?.dataset.details);return;}
@@ -390,12 +450,162 @@ document.addEventListener('change',async e=>{
  if(f==='abcA'||f==='abcB'){const n=+t.value;if(n<=0||n>=100||(f==='abcA'&&n>=S.abcB)||(f==='abcB'&&n<=S.abcA)){notify('Границы: 0 < A < B < 100',true);render();return;}S[f]=n;render();return;}
  if(['level','productLevel','productUnit'].includes(f)){S[f]=t.value;S.abcPage=0;S.productPage=0;render();}
 });
-document.addEventListener('input',e=>{const t=e.target;if(t.id==='paste'){S.paste=t.value;return;}if(['abcSearch','productSearch','dataSearch'].includes(t.dataset.field)){const k=t.dataset.field,pos=t.selectionStart;S[k]=t.value;S.abcPage=S.productPage=S.dataPage=0;render();const i=document.querySelector('[data-field="'+k+'"]');i?.focus();i?.setSelectionRange(pos,pos);}});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset?.field==='matrix'){S.history.search=t.value;S.history.page=0;render();return;}if(t.id==='paste'){S.paste=t.value;if(S.draft){S.draft=null;render()}return;}if(['abcSearch','productSearch','dataSearch'].includes(t.dataset.field)){const k=t.dataset.field,pos=t.selectionStart;S[k]=t.value;S.abcPage=S.productPage=S.dataPage=0;render();const i=document.querySelector('[data-field="'+k+'"]');i?.focus();i?.setSelectionRange(pos,pos);}});
 document.addEventListener('click',e=>{if(!e.target.closest('.selector')){const open=document.querySelector('.selector[open]');if(open){open.open=false;loadData();}}});
 document.addEventListener('dragover',e=>{const zone=e.target.closest('#dropZone');if(zone){e.preventDefault();zone.classList.add('dragging');}});
 document.addEventListener('dragleave',e=>{const zone=e.target.closest('#dropZone');if(zone)zone.classList.remove('dragging');});
 document.addEventListener('drop',e=>{const zone=e.target.closest('#dropZone');if(zone){e.preventDefault();zone.classList.remove('dragging');fileImport([...e.dataTransfer.files]);}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const open=document.querySelector('.selector[open]');if(open){open.open=false;open.querySelector('summary')?.focus();loadData();}else if(S.mobileMore){S.mobileMore=false;render();}}});
+function sourceTarget(){return S.dataStore+'|'+S.dataCategory}
+async function inspectBatch(groups){
+ const target=sourceTarget(),storeId=S.dataStore,categoryId=S.dataCategory;
+ S.busy=true;S.batch=null;S.draft=null;render();
+ try{
+ const years=[...new Set(groups.map(g=>g.year))],counts={};let rev;
+ for(const year of years){
+ const result=await request('monthStatus',{storeId,categoryId,years:[year]});
+ if(rev&&result.revision!==rev)throw Error('Таблица обновилась. Повторите проверку.');
+ rev=result.revision;Object.assign(counts,result.counts);
+ }
+ if(target!==sourceTarget()||S.page!=='data')return;
+ for(const g of groups){g.old=counts[g.k]||0;g.on=!g.old&&!g.blocked;g.done=false;}
+ S.batch={groups,target,storeId,categoryId,rev};
+ }catch(e){notify('Не удалось проверить месяцы. Проверьте обновление Code.gs. '+e.message,true);}
+ finally{S.busy=false;render();$('#batch')?.scrollIntoView?.({block:'nearest'});}
+}
+function batchPanel(){
+ const b=S.batch;if(!b)return '';
+ const selected=b.groups.filter(g=>g.on&&!g.done),warn=b.groups.filter(g=>g.mismatch);
+ return '<section class="panel" id="batch"><div class="panel-head"><div><h2>Проверка по месяцам</h2><p>'+E(storeBy(b.storeId).name)+' · '+E(catBy(b.categoryId).name)+' · '+b.groups.length+' мес.</p></div><div class="row">'+button('Только новые','fresh')+button('Выбрать все','every')+button('Снять выбор','none')+button('Закрыть','closeBatch')+'</div></div>'+
+ (warn.length?'<p class="notice">Расхождений с итогами или отсутствующих итогов — '+warn.length+'. Сверка сделана до фильтрации. Можно продолжить.</p>':'')+
+ table(['Загрузить','Месяц','В базе','Итог из файла','До фильтра','После фильтра','Строк','Проверка'],b.groups.map((g,i)=>[
+ '<input id="batch-'+i+'" aria-label="'+C.dateLabel(g.k)+'" type="checkbox" data-field="batch" value="'+i+'" '+(g.on?'checked ':'')+(g.done||g.blocked?'disabled':'')+'>',C.dateLabel(g.k),g.old||'—',fmt(g.expected),fmt(g.raw),fmt(g.total),g.rows.length,
+ g.done?'<span class="chip green">Сохранено</span>':g.blocked?'<span class="negative">'+(g.errors.length?'Ошибка в строке '+g.errors[0].line:'Нет товаров')+'</span>':'<span class="chip '+(g.mismatch?'red':g.old?'gold':'green')+'">'+(g.mismatch?'Проверить итог · ':'')+(g.old?'Замена':'Новый')+'</span>']))+
+ '<div class="row between batchfoot"><b>'+selected.length+' мес. · '+fmt(selected.reduce((n,g)=>n+g.total,0))+' '+E(catBy(b.categoryId).unit)+'</b>'+button('Записать выбранные месяцы','saveBatch','primary',selected.length&&!S.busy?'':'disabled')+'</div><p role="status" id="progress">'+E(b.message||'')+'</p></section>';
+}
+async function saveBatch(){
+ const b=S.batch;if(!b||S.busy||b.target!==sourceTarget())return;
+ const todo=b.groups.filter(x=>x.on&&!x.done&&!x.blocked);if(!todo.length)return;
+ const old=todo.filter(x=>x.old),warn=todo.filter(x=>x.mismatch);
+ if(!await confirmAction('Записать '+todo.length+' мес.?',storeBy(b.storeId).name+' · '+catBy(b.categoryId).name+'\nЗаменить заполненные месяцы: '+(old.map(x=>C.dateLabel(x.k)).join(', ')||'нет')+'\nИтоги требуют проверки: '+warn.length+'. Остальные месяцы сохранятся.','Записать',!!old.length))return;
+ if(S.batch!==b||b.target!==sourceTarget()||S.busy)return;
+ S.busy=true;S.saving=true;let n=0;render();
+ try{
+ let c=await request('catalog');if(c.revision!==b.rev)throw Error('Таблица изменилась. Проверьте выгрузку заново.');
+ for(const g of todo){
+ const progress=$('#progress');if(progress)progress.textContent='Запись '+(n+1)+' из '+todo.length+' · '+C.dateLabel(g.k);
+ if(!c.years.some(y=>y.storeId===b.storeId&&y.year===g.year)){
+ c=await request('manage',{kind:'years',mode:'save',storeId:b.storeId,year:g.year,expectedRevision:b.rev});b.rev=c.revision;
+ }
+ const result=await request('replace',{storeId:b.storeId,categoryId:b.categoryId,year:g.year,month:g.month,rows:g.rows,bulk:true,overwrite:!!g.old,expectedRevision:b.rev});
+ b.rev=result.revision;g.done=true;g.on=false;n++;
+ }
+ S.history.from=Math.min(S.history.from,todo[0].year);S.history.to=Math.max(S.history.to,todo.at(-1).year);b.message='Записано месяцев за этот запуск — '+n+'.';S.dataYear=todo.at(-1).year;S.dataMonth=todo.at(-1).month;S.dataPage=0;S.dataSearch='';S.paste='';
+ }catch(e){b.message='Подтверждено '+n+' из '+todo.length+'. '+e.message+' Проверьте последний месяц перед повтором.';notify(b.message,true);}
+ finally{S.saving=false;S.busy=false;S.scopeKey='';render();await sync(true);}
+}
+function importBox(){
+ return '<section class="panel"><div class="panel-head"><div><h2>Загрузить продажи</h2><p>Выберите магазин и категорию. Для нескольких лет вставьте блоки с датами или загрузите файл.</p></div></div><div class="import-area"><label class="drop-zone" id="dropZone" for="files">'+icon('upload')+'Выбрать Excel или CSV<input id="files" type="file" accept=".xlsx,.xls,.csv,.tsv,.txt" multiple></label><textarea id="paste" placeholder="30.11.2025 23:59:59&#9;308,662">'+E(S.paste)+'</textarea>'+button('Проверить вставку','preview','primary')+'</div></section>';
+}
+
+const prefsKey=()=> 'analytics3:'+S.mode+':'+(S.catalog.spreadsheetUrl||S.endpoint||'local');
+const controls=['periodA','periodB','calYearA','calYearB','storesA','storesB','categories','separate','chartUnit','dataYear','dataMonth','dataStore','dataCategory','collapsed','history','abcA','abcB'];
+function prefs(load=false){
+ if(!S.started||!S.catalog.categories.length||!S.history)return;
+ if(load){try{const p=JSON.parse(storage.get(prefsKey()));if(p){for(const k of controls)if(k in p)S[k]=p[k];defaultFilters();}}catch{}}
+ else storage.set(prefsKey(),JSON.stringify(Object.fromEntries(controls.map(k=>[k,S[k]]))));
+}
+function historyInit(){
+ const years=S.catalog.years.map(x=>+x.year),max=years.length?Math.max(...years):currentYear;
+ S.history={from:years.length?Math.min(...years):max-5,to:max,cat:S.catalog.categories[0]?.id||'',months:C.short.map((_,i)=>i+1),gran:'year',mode:'both',chart:'line',level:'model',item:'',search:'',page:0};
+}
+function timeline(){
+ if(!S.history)historyInit();const h=S.history,cat=catBy(h.cat),years=Array.from({length:h.to-h.from+1},(_,i)=>h.from+i),stores=S.catalog.stores.filter(x=>S.storesA.includes(x.id));
+ const pick=(key,label,values)=>'<div class="field"><label>'+label+'</label><select data-h="'+key+'">'+opt(values,h[key],x=>x[1],x=>x[0])+'</select></div>';
+ const yopts=[...new Set([...S.catalog.years.map(x=>x.year),h.from,h.to])].sort((a,b)=>a-b).map(y=>[y,y]);
+ const rows=visibleRows().filter(r=>r[3]===h.cat),names=new Map(),alias=new Map(S.catalog.aliases.map(x=>[C.norm(x.match),x]));
+ function label(r){if(!names.has(r[4])){const m=C.identify(r[4],cat,alias);names.set(r[4],h.level==='collection'?m.brand+' / '+m.collection:m[h.level]);}return names.get(r[4]);}
+ const choices=[...new Set(rows.map(label))].sort((a,b)=>a.localeCompare(b,'ru'));
+ const head=pageHead('Динамика продаж','История категории и магазинов',button('Excel','historyExcel')+button('PDF','print'))+
+ '<section class="panel"><div class="toolbar">'+pick('cat','Категория',S.catalog.categories.map(x=>[x.id,x.name+' · '+x.unit]))+'<div class="field"><label>Магазины</label>'+checkSelector('storesA',S.catalog.stores,S.storesA,'магазины')+'</div>'+pick('from','С года',yopts)+pick('to','По год',yopts)+pick('gran','Шаг',[['year','Год'],['quarter','Квартал'],['month','Месяц']])+'</div><div class="toolbar history-row">'+pick('level','Детализация',[['model','Модель'],['brand','Производитель'],['collection','Коллекция']])+pick('item','Позиция',[['','Вся категория'],...choices.map(x=>[x,x])])+pick('mode','Магазины на графике',[['sum','Общий итог'],['each','По отдельности'],['both','Итог и магазины']])+pick('chart','Вид графика',[['line','Линии'],['bars','Столбцы']])+'</div><div class="row history-row">'+button('Весь год','allMonths','sm')+button('Общие месяцы','commonMonths','sm')+C.short.map((m,i)=>button(m,'histMonth',h.months.includes(i+1)?'sm active':'sm','data-i="'+(i+1)+'"')).join('')+'</div></section>';
+ S.report=null;if(S.loading||S.scopeKey!==scopeKey())return head;
+ const valid=new Set(stores.map(x=>x.id)),present=new Set(),values=new Map(),abc=new Map(),totals=new Map(),network=new Map(),periods=new Map(),perStore=new Map(),annual=new Map();
+ const add=(m,k,v)=>m.set(k,C.round((m.get(k)||0)+v));
+ const step=m=>h.gran==='month'?m:h.gran==='quarter'?Math.ceil(m/3):1;
+ for(const r of rows){
+ const [id,y,m,,,q]=r;present.add([id,y,m].join('|'));if(!h.months.includes(m))continue;
+ if(valid.has(id)){if(!annual.has(y))annual.set(y,[]);annual.get(y).push(r);}
+ if(h.item&&C.norm(label(r))!==C.norm(h.item))continue;
+ add(network,y,q);if(!valid.has(id))continue;
+ add(values,y+'-'+m,q);add(totals,y,q);add(perStore,id+'|'+y,q);
+ for(const k of ['all',id])add(periods,[k,y,step(m)].join('|'),q);
+ }
+ S.common=C.short.map((_,i)=>i+1).filter(m=>stores.length&&years.every(y=>stores.every(x=>present.has([x.id,y,m].join('|')))));
+ const mask=years.flatMap(y=>stores.map(x=>[x.name,y,...C.short.map((_,i)=>present.has([x.id,y,i+1].join('|'))?'✓':'—')]));
+ const partial=mask.some(r=>h.months.some(m=>r[m+1]==='—'));
+ const cols=years.flatMap(y=>[...new Set(h.months.map(step))].sort((a,b)=>a-b).map(m=>({y,m,l:(h.gran==='year'?'':h.gran==='month'?C.short[m-1]+' ':'К'+m+' ')+y})));
+ const series=[...(h.mode==='each'?[]:[{id:'all',name:'Итого'}]),...(h.mode==='sum'?[]:stores)].map(x=>({...x,v:cols.map(c=>periods.get([x.id,c.y,c.m].join('|'))??null)}));
+ const annualTable=years.map(y=>{const n=h.months.filter(m=>values.has(y+'-'+m)).length,t=totals.get(y),prev=totals.get(y-1);return [y,t,n,n?t/n:null,C.delta(t,prev),C.pct(t,prev),C.pct(t,totals.get(h.from))];});
+ const season=h.months.slice().sort((a,b)=>a-b).map(m=>[C.months[m-1],...years.map(y=>values.get(y+'-'+m))]);
+ const shares=stores.flatMap(x=>years.map(y=>{const v=perStore.get(x.id+'|'+y);return [x.name,y,v,C.pct(v,perStore.get(x.id+'|'+(y-1))),v!=null&&network.get(y)>0?100*v/network.get(y):null];}));
+ for(const y of years)for(const m of C.abc(annual.get(y)||[],S.catalog,S.abcA,S.abcB,h.level)){
+ if(!abc.has(m.key))abc.set(m.key,[m.label,...years.map(()=> '—')]);abc.get(m.key)[1+y-h.from]=m.klass;
+ }
+ const matrix=[...abc.values()].filter(r=>C.norm(r[0]).includes(C.norm(h.search))&&(!h.item||C.norm(r[0])===C.norm(h.item)));
+ h.page=Math.min(h.page,Math.max(0,Math.ceil(matrix.length/50)-1));const page=S.printAll?{items:matrix,total:matrix.length,page:0,pages:1}:paginate(matrix,h.page);
+ const hd=['Год','Продажи, '+cat.unit,'Мес.','Среднее / мес.','Изменение','К прошлому году','К '+h.from],hs=['Магазин','Год','Продажи','Рост за год','Доля сети'],hm=['Месяц',...years],ha=['Позиция',...years],hc=['Магазин','Год',...C.short];
+ S.report=[['Категория',cat.name,h.item||'Все позиции',cat.unit],['Месяцы',...h.months],['Магазины',...stores.map(x=>x.name)],['Неполные данные',partial?'Да':'Нет'],hd,...annualTable,[],['Период',...series.map(s=>s.name)],...cols.map((c,i)=>[c.l,...series.map(s=>s.v[i])]),[],hm,...season,[],hs,...shares,[],['ABC',S.abcA,S.abcB],ha,...matrix,[],hc,...mask];
+ const panel=(name,body,note='')=>'<section class="panel"><div class="panel-head"><div><h2>'+name+'</h2><p class="small muted">'+note+'</p></div></div>'+body+'</section>';
+ const ranked=(list,title)=>{const a=list.filter(x=>Number.isFinite(x[1])).sort((x,y)=>y[1]-x[1]);return a.length?'<div><b>'+title+'</b><p>Максимум · '+E(a[0][0])+' · '+fmt(a[0][1])+'</p><p>Минимум · '+E(a.at(-1)[0])+' · '+fmt(a.at(-1)[1])+'</p></div>':'';};
+ const growth=stores.map(x=>[x.name,C.pct(perStore.get(x.id+'|'+h.to),perStore.get(x.id+'|'+h.from))]);
+ const cats=S.catalog.categories.map(c=>{const t=visibleRows().filter(r=>r[3]===c.id&&valid.has(r[0])&&h.months.includes(r[2])),sum=y=>{const a=t.filter(r=>r[1]===y);return a.length?total(a):null};return [c.name,C.pct(sum(h.to),sum(h.from))];});
+ let streak=0,sign=0;for(let i=annualTable.length-1;i>0;i--){const d=Math.sign(annualTable[i][5]||0);if(!d||sign&&d!==sign)break;sign=d;streak++;}
+ return head+'<div class="print-summary">'+E(cat.name)+' · '+E(h.item||'Вся категория')+' · '+h.from+'–'+h.to+' · '+E(stores.map(x=>x.name).join(', '))+' · '+h.months.map(m=>C.short[m-1]).join(', ')+'</div>'+
+ (partial?'<p class="notice">Есть пропуски. Сравнение учитывает доступные продажи. «Общие месяцы» оставит только месяцы с данными по категории во всех выбранных магазинах и годах.</p>':'')+
+ '<div class="cards">'+metric('Продажи · '+h.to,fmt(totals.get(h.to)),cat.unit,trend(annualTable.at(-1)[5]),true)+metric('Изменение с '+h.from,fPct(annualTable.at(-1)[6]),'',fmt(C.delta(totals.get(h.to),totals.get(h.from)))+' '+E(cat.unit))+metric('Серия '+(sign<0?'снижения':sign>0?'роста':'изменений'),String(streak),'','лет подряд к предыдущему году')+'</div>'+
+ panel('Продажи · '+E(cat.unit),plotHistory(cols,series))+panel('Итоги по годам',table(hd.map(E),annualTable.map(r=>r.map((v,i)=>i===0?v:i>=5?trend(v):fmt(v)))),'Среднее по месяцам с продажами или явным нулём')+
+ panel('Выводы за период','<div class="insights">'+ranked(annualTable,'Годы')+ranked([...values].map(([k,v])=>[C.dateLabel(k),v]),'Месяцы')+ranked(growth,'Изменение по магазинам, %')+ranked(cats,'Изменение по всем категориям, %')+'</div>','Рост считается от первого до последнего года. Категории оцениваются целиком.')+
+ panel('Сезонность',table(hm,season.map(r=>r.map((v,i)=>i?'<span class="heat '+(i>1?tone(C.delta(v,r[i-1])):'')+'">'+fmt(v)+(i>1&&C.pct(v,r[i-1])!=null?' · '+fPct(C.pct(v,r[i-1])):'')+'</span>':v))))+
+ panel('Доля в сети',table(hs,shares.map(r=>[E(r[0]),r[1],fmt(r[2]),trend(r[3]),fPct(r[4]).replace('+','')])),'В знаменателе все магазины сети с данными, включая архивные')+
+ panel('ABC по годам','<input class="input search-input" data-field="matrix" placeholder="Поиск позиции" value="'+E(h.search)+'">'+table(ha,page.items.map(r=>r.map((v,i)=>i?'<b class="chip group-'+v+'">'+v+'</b>':E(v))))+pagination(page,'matrix'),'Внутри всей категории за выбранные месяцы. Пороги '+S.abcA+' / '+S.abcB+' %')+
+ panel('Контроль заполнения',table(hc,mask.map(r=>r.map(E))),'Все месяцы категории · ✓ есть строки, — нет данных');
+}
+function plotHistory(cols,series){
+ const vs=series.flatMap(x=>x.v);if(!vs.some(Number.isFinite))return empty('Нет данных','Проверьте фильтры.');
+ const sc=C.chartScale(vs),w=Math.max(780,cols.length*Math.max(84,series.length*11)),dx=w/cols.length,y=v=>235-(v-sc.min)/(sc.max-sc.min)*210;
+ const color=i=>['#d1950c','#216aa2','#2a896d','#9158a6','#c56442','#315376','#a44769','#64872e','#437e90','#655bb1','#b68761'][i]||'hsl('+i*137%360+',55%,40%)';
+ const line=sc.ticks.map(v=>'<text x="68" y="'+(y(v)+4)+'" text-anchor="end">'+fmt(v)+'</text><path d="M75 '+y(v)+'h'+w+'" stroke="'+(v?'#e1e6eb':'#8893a1')+'"/>').join('');
+ const shapes=series.map((s,i)=>s.v.map((v,j)=>{
+ if(v==null)return '';const x=75+(j+.5)*dx,bw=dx*.8/series.length,tip='<title>'+E(s.name+' · '+cols[j].l+' · '+fmt(v))+'</title>';
+ return '<g fill="'+color(i)+'">'+(S.history.chart==='line'?((s.v[j-1]!=null?'<path stroke="'+color(i)+'" fill="none" stroke-width="2.5" d="M'+(x-dx)+' '+y(s.v[j-1])+'L'+x+' '+y(v)+'"/>':'')+'<circle cx="'+x+'" cy="'+y(v)+'" r="4">'+tip+'</circle>'):'<rect x="'+(x-dx*.4+i*bw)+'" width="'+(bw*.9)+'" y="'+Math.min(y(v),y(0))+'" height="'+Math.max(1,Math.abs(y(v)-y(0)))+'">'+tip+'</rect>')+'</g>';
+ }).join('')).join('');
+ return '<div class="legend">'+series.map((s,i)=>'<span><i style="background:'+color(i)+'"></i>'+E(s.name)+'</span>').join('')+'</div><div class="plotScroll"><svg width="100%" viewBox="0 0 '+(w+85)+' 270" style="min-width:'+(w+85)+'px" font-size="12" fill="#586779">'+line+shapes+cols.map((c,i)=>'<text x="'+(75+(i+.5)*dx)+'" y="260" text-anchor="middle">'+c.l+'</text>').join('')+'</svg></div>'+table(['Период',...series.map(s=>E(s.name))],cols.map((c,i)=>[c.l,...series.map(s=>fmt(s.v[i]))]));
+}
+
+function decorate(){
+ document.querySelectorAll('.shell').forEach(el=>el.inert=!!S.saving);
+ document.querySelectorAll('.panel').forEach(panel=>{
+ const head=panel.querySelector('.panel-head');if(!head||!panel.querySelector('.table-wrap,.plotScroll,.chart-container'))return;
+ const full=document.createElement('button');full.type='button';full.className='btn icon expand';full.textContent='⛶';full.title='На весь экран';full.onclick=()=>{const on=panel.classList.toggle('expanded');full.textContent=on?'×':'⛶';full.title=on?'Свернуть':'На весь экран';};head.append(full);
+ });
+ document.querySelectorAll('.table-wrap table').forEach(table=>{
+ const body=table.tBodies[0];if(!body)return;
+ [...table.querySelectorAll('thead th')].forEach((th,i)=>{
+ if(/Действия|Загрузить/.test(th.textContent))return;
+ th.tabIndex=0;th.title='Сортировать строки этой страницы';th.classList.add('sort');
+ th.onclick=()=>{
+ const order=th.getAttribute('aria-sort')==='ascending'?-1:1;
+ table.querySelectorAll('th').forEach(x=>x.removeAttribute('aria-sort'));th.setAttribute('aria-sort',order===1?'ascending':'descending');
+ const data=[...body.rows].map(row=>{const t=row.cells[i]?.textContent.trim()||'',n=parseFloat(t.replace(/[\s↑↓]/g,'').replace(',','.'));return {row,t,n};});
+ data.sort((a,b)=>order*(Number.isFinite(a.n)&&Number.isFinite(b.n)?a.n-b.n:a.t.localeCompare(b.t,'ru',{numeric:true}))).forEach(x=>body.append(x.row));
+ };
+ th.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();th.click();}};
+ });
+ });
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('.expanded .expand')?.click();});
+window.addEventListener?.('beforeunload',e=>{if(S.saving){e.preventDefault();e.returnValue='';}});
+
 setInterval(()=>{if(!document.hidden&&(S.mode==='demo'||S.token)&&S.started)sync(false);},30000);
 if(S.mode==='demo'||S.token)start(true);else render();
 })();
